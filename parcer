@@ -1,342 +1,650 @@
+; ============================================================================
+;  Константы — типы токенов 
+; ============================================================================
+%define TOK_EOF     0       ; конец файла
+%define TOK_NUM     1       ; число 
+%define TOK_IDENT   2       ; имя переменной 
+%define TOK_LET     3       ; ключевое слово "let"
+%define TOK_PRINT   4       ; ключевое слово "print"
+%define TOK_IF      5       ; ключевое слово "if"
+%define TOK_ELSE    6       ; ключевое слово "else"
+%define TOK_ASSIGN  7       ;  "="
+%define TOK_SEMI    8       ;  ";"
+%define TOK_PLUS    9       ;  "+"
+%define TOK_MINUS   10      ;  "-"
+%define TOK_MUL     11      ;  "*"
+%define TOK_DIV     12      ;  "/"
+%define TOK_LPAREN  13      ;  "("
+%define TOK_RPAREN  14      ;  ")"
+%define TOK_LBRACE  15      ;  "{"
+%define TOK_RBRACE  16      ;  "}"
+%define TOK_EQ      17      ;  "=="
+%define TOK_NE      18      ;  "!="
+%define TOK_LT      19      ;   "<"
+%define TOK_GT      20      ;   ">"
+%define TOK_LE      21      ;  "<="
+%define TOK_GE      22      ;  ">="
+%define TOK_WHILE   23      ;  "while"
+%define TOK_FOR     24      ;  "for"
 
+; ============================================================================
+;  Константы — типы узлов AST (дерева программы)
+; ============================================================================
+%define NODE_PROGRAM    1   ; корень программы
+%define NODE_BLOCK      2   ; блок в фигурных скобках
+%define NODE_VAR_DEC    3   ; объявление переменной (let x = 5)
+%define NODE_ASSIGN     4   ; присваивание (x = 5)
+%define NODE_PRINT      5   ; вывод (print x)
+%define NODE_IF         6   ; условие (if)
+%define NODE_BINOP      7   ; бинарная операция (x + y)
+%define NODE_UNARY      8   ; унарная операция (-x)
+%define NODE_NUM        9   ; число
+%define NODE_IDENT      10  ; идентификатор (имя переменной)
+%define NODE_WHILE      11  ; цикл while (for превращается в while при разборе)
 
+; ============================================================================
+;  Смещения полей внутри узла AST 
+; ============================================================================
+%define N_TYPE  0           ; тип узла (NODE_*)
+%define N_NAME  4           ;  ("If", "Num"...)
+%define N_VAL   8           ;  (имя переменной, оператор, число)
+%define N_C1    12          ; первый ребёнок (узел)(по типу как 2+1 где 2 и 1 это дети а + это родак)
+%define N_C2    16          ; второй ребёнок
+%define N_C3    20          ; третий ребёнок
+%define N_NEXT  24          ; следующий узел в списке (для цепочки statement'ов)
+%define NODE_SIZE 28        ; размер одного узла в байтах
+%define NODE_MAX  512       ; максимум узлов в пуле
 
+; ============================================================================
+;  Системные вызовы Linux (для работы с файлами и экраном)
+; ============================================================================
+%define SYS_EXIT    1       ; завершить программу
+%define SYS_READ    3       ; читать из файла
+%define SYS_WRITE   4       ; писать в файл/на экран
+%define SYS_OPEN    5       ; открыть файл
+%define SYS_CLOSE   6       ; закрыть файл
+%define O_RDONLY    0       ; флаг "только чтение"
+%define SYM_MAX     64      ; максимум переменных в таблице символов
 
-%define TOK_EOF     0
-%define TOK_NUM     1
-%define TOK_IDENT   2
-%define TOK_LET     3
-%define TOK_PRINT   4
-%define TOK_IF      5
-%define TOK_ELSE    6
-%define TOK_WHILE   7
-%define TOK_ASSIGN  8
-%define TOK_SEMI    9
-%define TOK_PLUS    10
-%define TOK_MINUS   11
-%define TOK_MUL     12
-%define TOK_DIV     13
-%define TOK_LPAREN  14
-%define TOK_RPAREN  15
-%define TOK_LBRACE  16
-%define TOK_RBRACE  17
-%define TOK_EQ      18   ; ==
-%define TOK_NE      19   ; !=
-%define TOK_LT      20   ; <
-%define TOK_GT      21   ; >
-%define TOK_LE      22   ; <=
-%define TOK_GE      23   ; >=
-
-%define NODE_PROGRAM    1
-%define NODE_BLOCK      2
-%define NODE_VAR_DEC    3
-%define NODE_ASSIGN     4
-%define NODE_PRINT      5
-%define NODE_IF         6
-%define NODE_WHILE      7
-%define NODE_BINOP      8
-%define NODE_UNARY      9
-%define NODE_NUM        10
-%define NODE_IDENT      11
-
-
-%define NODE_SIZE 24
-
-
+; ============================================================================
+;  Секция данных — всё, что не меняется во время работы
+; ============================================================================
 section .data
-    filename    db "test.lang", 0
-    mode        db "r", 0
-    
-    fmt_file    db "--- Содержимое файла ---", 10, "%s", 10, "------------------------", 10, 0
-    fmt_error   db "Ошибка синтаксиса на позиции %d", 10, 0
-    fmt_ast     db "--- AST ---", 10, 0
-    
-    ; Ключевые слова
-    kw_let      db "let", 0
-    kw_print    db "print", 0
-    kw_if       db "if", 0
-    kw_else     db "else", 0
-    kw_while    db "while", 0
-    
-    ; Имена узлов для печати
-    name_program    db "Program", 0
-    name_block      db "Block", 0
-    name_vardec     db "VarDec", 0
-    name_assign     db "Assign", 0
-    name_print      db "Print", 0
-    name_if         db "If", 0
-    name_while      db "While", 0
-    name_num        db "Num", 0
-    name_ident      db "Ident", 0
-    name_binop      db "BinOp", 0
-    name_unary      db "Unary", 0
-    
-    ; Форматы для печати
-    fmt_indent  db "%s%s", 10, 0
-    fmt_val     db "%s%s(%s)", 10, 0
-    spaces      db "                                                            ", 0
+filename        db "test.lang", 0               
+msg_file_start  db "--- Содержимое файла ---", 10, 0    
+msg_file_end    db "--- Конец файла ---", 10, 0         
+msg_ast         db 10, "--- AST ---", 10, 0             
+msg_file_open_err db "Ошибка: не удалось открыть файл test.lang", 10, 0
+msg_empty_file  db "Ошибка: файл пустой", 10, 0         
+msg_unknown_ch  db "Неизвестный символ 0x", 0           
+msg_at_pos      db " на позиции ", 0                    
+msg_newline     db 10, 0                                
+msg_err_expected db "Ошибка синтаксиса: неожиданный токен", 0
+msg_err_unexpected db "Ошибка синтаксиса: нераспознанный оператор", 0
+msg_err_overflow db "Ошибка: закончился пул узлов", 10, 0
+msg_err_summary db "Всего ошибок: ", 0                  
+msg_success     db "Компиляция завершена успешно: out.asm", 10, 0
+msg_val_open    db " '", 0                             
+msg_val_close   db "'", 0                               
 
+; Ключевые слова языка
+kw_let          db "let", 0
+kw_print        db "print", 0
+kw_if           db "if", 0
+kw_else         db "else", 0
+kw_while        db "while", 0
+kw_for          db "for", 0
+
+; Имена узлов для печати AST
+name_program    db "Program", 0
+name_block      db "Block", 0
+name_vardec     db "VarDec", 0
+name_assign     db "Assign", 0
+name_print      db "Print", 0
+name_if         db "If", 0
+name_num        db "Num", 0
+name_ident      db "Ident", 0
+name_binop      db "BinOp", 0
+name_unary      db "Unary", 0
+name_while      db "While", 0
+
+hex_chars       db "0123456789ABCDEF"   ; таблица для печати hex(16 ричная сис)
+indent_str      db "  ", 0              ; два пробела для отступа в AST
+
+outname         db "out.asm", 0         ; имя выходного файла
+
+; Сообщения об ошибках кодогенератора
+msg_err_undecl  db "Ошибка: переменная не объявлена: ", 0
+msg_err_redecl  db "Ошибка: переменная уже объявлена: ", 0
+msg_err_symfull db "Ошибка: слишком много переменных: ", 0
+msg_err_outopen db "Ошибка: не удалось создать out.asm", 10, 0
+
+; --- Шаблоны генерируемого ассемблерного кода ---
+s_mov_eax       db "    mov eax, ", 0           ; загрузка числа в eax
+s_load_pre      db "    mov eax, [v_", 0        ; загрузка переменной (начало)
+s_load_post     db "]", 10, 0                   ; загрузка переменной (конец)
+s_store_pre     db "    mov [v_", 0             ; сохранение в переменную (начало)
+s_store_post    db "], eax", 10, 0              ; сохранение в переменную (конец)
+s_neg           db "    neg eax", 10, 0         ; смена знака
+s_push_eax      db "    push eax", 10, 0        ; сохранить eax в стек
+s_binop_prep    db "    mov ecx, eax", 10, "    pop eax", 10, 0  ; подготовка к бин. операции
+s_add           db "    add eax, ecx", 10, 0    ; сложение
+s_sub           db "    sub eax, ecx", 10, 0    ; вычитание
+s_mul           db "    imul eax, ecx", 10, 0   ; умножение
+s_div           db "    cdq", 10, "    idiv ecx", 10, 0  ; деление 
+s_eq            db "    cmp eax, ecx", 10, "    sete al", 10, "    movzx eax, al", 10, 0
+s_ne            db "    cmp eax, ecx", 10, "    setne al", 10, "    movzx eax, al", 10, 0
+s_lt            db "    cmp eax, ecx", 10, "    setl al", 10, "    movzx eax, al", 10, 0
+s_gt            db "    cmp eax, ecx", 10, "    setg al", 10, "    movzx eax, al", 10, 0
+s_le            db "    cmp eax, ecx", 10, "    setle al", 10, "    movzx eax, al", 10, 0
+s_ge            db "    cmp eax, ecx", 10, "    setge al", 10, "    movzx eax, al", 10, 0
+s_print_call    db "    call _print_int", 10, 0 ; вызов функции печати числа
+s_test_jz       db "    test eax, eax", 10, "    jz _L", 0  ; проверка условия if
+s_jmp           db "    jmp _L", 0              ; безусловный переход
+s_label         db "_L", 0                      ; префикс метки
+s_colon         db ":", 10, 0                   ; двоеточие после метки
+s_var_pre       db "v_", 0                      ; префикс имени переменной в asm
+s_resd          db " resd 1", 10, 0             ; объявление переменной в .bss
+
+rt_head         db "section .text", 10          ; начало секции кода
+                db "global _start", 10          ; точка входа видна линкеру
+                db "_start:", 10, 0             ; метка старта
+
+rt_tail         db "    mov eax, 1", 10         
+                db "    xor ebx, ebx", 10
+                db "    int 0x80", 10
+                db "_print_int:", 10
+                db "    push ebx", 10
+                db "    push ecx", 10
+                db "    push edx", 10
+                db "    push esi", 10
+                db "    xor esi, esi", 10
+                db "    test eax, eax", 10
+                db "    jns .conv", 10
+                db "    neg eax", 10
+                db "    mov esi, 1", 10
+                db ".conv:", 10
+                db "    mov ecx, _numbuf + 15", 10  
+                db "    mov byte [ecx], 10", 10 ;
+                db "    mov ebx, 10", 10        
+                db ".dg:", 10
+                db "    xor edx, edx", 10       
+                db "    div ebx", 10            
+                db "    add dl, '0'", 10        
+                db "    dec ecx", 10            
+                db "    mov [ecx], dl", 10      
+                db "    test eax, eax", 10      
+                db "    jnz .dg", 10            
+                db "    test esi, esi", 10      
+                db "    jz .out", 10            
+                db "    dec ecx", 10           
+                db "    mov byte [ecx], '-'", 10
+                db ".out:", 10
+                db "    mov edx, _numbuf + 16", 10  
+                db "    sub edx, ecx", 10       
+                db "    mov eax, 4", 10         
+                db "    mov ebx, 1", 10        
+                db "    int 0x80", 10           
+                db "    pop esi", 10           
+                db "    pop edx", 10
+                db "    pop ecx", 10
+                db "    pop ebx", 10
+                db "    ret", 10               
+                db "section .bss", 10         
+                db "_numbuf resb 16", 10, 0    
+
+; ============================================================================
+;  Секция BSS
+; ============================================================================
 section .bss
-    file_buffer     resb 8192
-    bytes_read      resd 1
-    
-    ; Пул узлов AST (200 узлов * 24 байта = 4800 байт)
-    node_pool       resb 4800
-    node_count      resd 1
-    
-    ; Состояние лексера
-    parse_pos       resd 1
-    cur_token_type  resd 1
-    cur_token_val   resb 64
-    cur_token_start resd 1
-    
-    root_ast        resd 1
+file_buffer     resb 8192       ; буфер для содержимого файла (до 8 КБ)
+file_size       resd 1          ; реальный размер файла в байтах
+bytes_read      resd 1          ; сколько байт прочитал syscall read
+node_pool       resb NODE_SIZE * NODE_MAX   ; пул узлов AST (512 × 28 байт)
+node_count      resd 1          ; сколько узлов уже выделено
+parse_pos       resd 1          ; текущая позиция в файле (указатель)
+cur_token_type  resd 1          ; тип текущего токена
+cur_token_val   resb 128        ; текст текущего токена (до 128 символов)
+cur_token_start resd 1          ; где начался текущий токен (для ошибок)
+root_ast        resd 1          ; корень дерева AST
+error_count     resd 1          ; счётчик ошибок
+string_pool     resb 16384      ; пул для строк (имена переменных, операторы)
+string_pool_pos resd 1          ; текущая позиция в string_pool
+num_buf         resb 16         ; буфер для itoa (печать чисел)
+hex_buf         resb 4          ; буфер для печати hex-байта ("AB\0")
+out_fd          resd 1          ; файловый дескриптор out.asm
+label_count     resd 1          ; счётчик меток для if/else (_L0, _L1, ...)
+sym_count       resd 1          ; сколько переменных в таблице символов
+sym_table       resd SYM_MAX    ; таблица имён переменных (64 указателя)
 
+; ============================================================================
+;  Секция кода
+; ============================================================================
 section .text
+global _start
 
-alloc_node:
-    push ebp
-    mov ebp, esp
-    push ebx
+; ============================================================================
+;  Вспомогательные функции
+; ============================================================================
+
+; print_str — печатает строку, адрес которой в eax, на экран 
+print_str:
+    push ebx                    ; сохраняем регистры 
     push ecx
-    
-    mov eax, [node_count]
-    imul eax, eax, NODE_SIZE
-    lea ebx, [node_pool]
-    add ebx, eax
-    
-    mov ecx, [ebp+8]
-    mov [ebx], ecx
-    mov ecx, [ebp+12]
-    mov [ebx+4], ecx
-    mov ecx, [ebp+16]
-    mov [ebx+8], ecx
-    mov ecx, [ebp+20]
-    mov [ebx+12], ecx
-    mov ecx, [ebp+24]
-    mov [ebx+16], ecx
-    mov ecx, [ebp+28]
-    mov [ebx+20], ecx
-    
-    inc dword [node_count]
-    mov eax, ebx
-    
+    push edx
+    mov ebx, 1                  ; 1 = stdout 
+    mov ecx, eax                ; ecx = адрес строки для вывода
+    xor edx, edx                ; edx = 0 
+.len_loop:
+    cmp byte [ecx + edx], 0     ; проверяем, не конец ли строки
+    je .len_done                ; да — длина посчитана
+    inc edx                     ; нет — увеличиваем счётчик длины
+    jmp .len_loop               ; проверяем следующий байт
+.len_done:
+    test edx, edx               ; длина = 0?
+    jz .skip_write              ; да — ничего не пишем
+    mov eax, SYS_WRITE          
+    int 0x80                    ; выводим строку
+.skip_write:
+    pop edx                     ; восстанавливаем регистры
     pop ecx
     pop ebx
-    pop ebp
-    ret 24
+    ret                         ; возврат из функции
 
-error:
-    push ebp
-    mov ebp, esp
-    push dword [parse_pos]
-    push fmt_error
-    call printf
-    add esp, 8
-    push dword 1
-    call exit
+; print_int — печатает число из eax как десятичную строку
+print_int:
+    call itoa                   ; сначала превращаем число в строку
+    call print_str              ; потом печатаем эту строку
+    ret
 
+; itoa — превращает число в eax в строку в num_buf, возвращает адрес в eax
+itoa:
+    push ebx                    
+    push ecx
+    push edx
+    push esi
+    xor esi, esi                ; esi = флаг минуса (0 = число положительное)
+    test eax, eax               ; число отрицательное?
+    jns .conv                   ; нет — сразу конвертим
+    neg eax                     ; да — делаем положительным
+    mov esi, 1                  ; запоминаем, что был минус
+.conv:
+    mov ecx, num_buf + 15       ; начинаем с конца буфера(справо на лево как арабики пишем)
+    mov byte [ecx], 0           ; ставим нуль-терминатор в конец
+    mov ebx, 10                 ; делитель = 10 
+.digit:
+    xor edx, edx                ; очищаем старшую часть для деления
+    div ebx                     ; eax = eax/10, edx = остаток
+    add dl, '0'                 ; превращаем остаток (0-9) в символ ('0'-'9')
+    dec ecx                     ; двигаемся влево по буферу
+    mov [ecx], dl               ; записываем цифру
+    test eax, eax               ; частное равно нулю?
+    jnz .digit                  ; нет — продолжаем делить
+    test esi, esi               ; был ли минус?
+    jz .out                     ; нет — сразу возвращаем
+    dec ecx                     ; да — освобождаем место слева
+    mov byte [ecx], '-'         ; пишем символ минуса
+.out:
+    mov eax, ecx                ; eax = адрес начала строки с числом
+    pop esi                     ; восстанавливаем регистры
+    pop edx
+    pop ecx
+    pop ebx
+    ret
+
+; print_hex_byte — печатает байт из al в шестнадцатеричном виде 
+print_hex_byte:
+    push ebx                    
+    push ecx
+    movzx ecx, al               ; расширяем байт до 32 бит 
+    mov ebx, ecx                ; копируем для работы со старшей тетрадой
+    shr ebx, 4                  ; сдвигаем вправо на 4 бита = старшая тетрада
+    mov al, [hex_chars + ebx]   ; берём символ из таблицы "0123456789ABCDEF"
+    mov [hex_buf], al           ; записываем первый шест. символ
+    and ecx, 0x0F               ; оставляем только правые 4 байта
+    mov al, [hex_chars + ecx]   ; берём символ для правыч 4 байтов
+    mov [hex_buf + 1], al       ; записываем второй шест. символ
+    mov byte [hex_buf + 2], 0   ; ноль в конец
+    mov eax, hex_buf            ; eax = адрес строки "AB"
+    call print_str              ; печатаем её
+    pop ecx                     ; восстанавливаем регистры
+    pop ebx
+    ret
+
+; print_err_pos — печатает сообщение "на позиции N" 
+print_err_pos:
+    lea eax, [msg_at_pos]       ; eax = адрес строки " на позиции "
+    call print_str              ; печатаем её
+    mov eax, [cur_token_start]  ; eax = адрес начала токена в файле
+    sub eax, file_buffer        ; вычитаем начало буфера = получаем номер байта
+    call print_int              ; печатаем позицию
+    lea eax, [msg_newline]      ; eax = перевод строки
+    call print_str              ; печатаем перевод строки
+    ret
+
+; ============================================================================
+;  Точка входа 
+; ============================================================================
+_start:
+    mov dword [node_count], 0       ; обнуляем счётчик узлов AST
+    mov dword [error_count], 0      ; обнуляем счётчик ошибок
+    mov dword [file_size], 0        ; размер файла пока неизвестен
+    mov dword [string_pool_pos], 0  ; пока пусто (как в голове)
+
+    ; --- Открытие файла test.lang ---
+    mov eax, SYS_OPEN               
+    mov ebx, filename               ; ebx = адрес имени файла "test.lang"
+    mov ecx, O_RDONLY               ; флаг "только чтение"
+    xor edx, edx                    
+    int 0x80                        ; открываем файл
+    test eax, eax                   ; eax < 0? (ошибка открытия)
+    js .file_err                    ; да — прыгаем на обработку ошибки
+    mov ebx, eax                    ; сохраняем файловый дескриптор в ebx
+
+    ; --- Чтение файла в буфер ---
+    mov eax, SYS_READ               
+    mov ecx, file_buffer            ; ecx = адрес буфера, куда читать
+    mov edx, 8191                   ; максимум байт для чтения (8192 - 1)
+    int 0x80                        ; читаем файл
+    test eax, eax                   ; eax < 0? (ошибка чтения)
+    js .file_err                    ; да — ошибка
+    jz .empty_file                  ; eax = 0? файл пустой
+    mov [bytes_read], eax           ; сохраняем количество прочитанных байт
+    mov [file_size], eax            ; сохраняем размер файла
+    mov byte [file_buffer + eax], 0 ; ставим ноль в конец буфера
+
+    ; --- Закрытие файла ---
+    mov eax, SYS_CLOSE              
+    int 0x80                        ; закрываем файл 
+
+    ; --- Вывод содержимого файла на экран ---
+    lea eax, [msg_file_start]       ; eax = "--- Содержимое файла ---"
+    call print_str                  ; печатаем заголовок
+    mov eax, SYS_WRITE              
+    mov ebx, 1                      
+    mov ecx, file_buffer            ; ecx = адрес буфера с содержимым
+    mov edx, [file_size]            ; edx = размер файла
+    int 0x80                        ; выводим содержимое файла
+    lea eax, [msg_newline]          ; перевод строки
+    call print_str
+    lea eax, [msg_file_end]         ; "--- Конец файла ---"
+    call print_str
+
+    ; --- Запуск лексера и парсера ---
+    mov dword [parse_pos], file_buffer      ; начинаем читать с начала файла
+    mov dword [cur_token_start], file_buffer ; запоминаем начало первого токена
+    call next_token                 ; читаем первый токен
+    call parse_program              ; парсим всю программу, строим AST
+    mov [root_ast], eax             ; сохраняем корень дерева
+
+    ; --- Печать AST на экран ---
+    lea eax, [msg_ast]              ; "--- AST ---"
+    call print_str
+    push dword 0                    ; аргумент: глубина отступа = 0
+    push dword [root_ast]           ; аргумент: корень дерева
+    call print_ast                  ; рекурсивно печатаем дерево
+    add esp, 8                      ; очищаем стек от аргументов
+
+    ; --- Кодогенерация (если не было ошибок) ---
+    mov eax, [error_count]          ; сколько ошибок?
+    test eax, eax                   ; = 0?
+    jnz .skip_codegen               ; нет — пропускаем генерацию кода
+    call compile                    ; да — генерируем out.asm
+.skip_codegen:
+
+    ; --- Итог компиляции ---
+    mov eax, [error_count]          ; снова проверяем ошибки
+    test eax, eax
+    jz .exit_ok                     ; ошибок нет — успех
+    lea eax, [msg_err_summary]      ; "Всего ошибок: "
+    call print_str
+    mov eax, [error_count]          ; число ошибок
+    call print_int                  ; печатаем его
+    lea eax, [msg_newline]          ; перевод строки
+    call print_str
+    mov ebx, 1                      ; если 1 то были ошибки
+    jmp .done_main
+.exit_ok:
+    lea eax, [msg_success]          ; "Компиляция завершена успешно: out.asm"
+    call print_str
+    xor ebx, ebx                    ; 0 это всё зачепато
+.done_main:
+    mov eax, SYS_EXIT               
+    int 0x80                        
+
+.file_err:                          ; обработка ошибки открытия/чтения файла
+    lea eax, [msg_file_open_err]
+    call print_str
+    mov ebx, 1                      ; код возврата = 1
+    jmp .done_main
+
+.empty_file:                        ; обработка пустого файла
+    lea eax, [msg_empty_file]
+    call print_str
+    mov ebx, 1
+    jmp .done_main
+
+; ============================================================================
+;  Лексер (превращаем нашу бурду в токены)
+; ============================================================================
 next_token:
-    push ebp
-    mov ebp, esp
-    push ebx
+    push ebx                        
     push esi
     push edi
-    
-    mov esi, [parse_pos]
+    mov esi, [parse_pos]            ; esi = текущая позиция в файле
 
-.skip_ws:
-    movzx eax, byte [esi]
-    test al, al
-    jz .eof
-    cmp al, ' '
-    je .skip_inc
-    cmp al, 10
-    je .skip_inc
-    cmp al, 13
-    je .skip_inc
-    cmp al, 9
-    je .skip_inc
-    jmp .check
-    
-.skip_inc:
-    inc esi
-    jmp .skip_ws
+.skip_ws:                           ; цикл пропуска пробелов и управляющих символов
+    movzx eax, byte [esi]           ; читаем текущий байт (без знака)
+    test al, al                     ; = 0? (конец файла)
+    jz .eof                         ; да — конец файла
+    cmp al, 0x20                    ; <= пробела (32)?
+    jbe .skip_control               ; да — это пробел/таб/перевод строки
+    cmp al, 0x7F                    ; = 127 (DEL)?
+    je .skip_control                ; да — пропускаем
+    jmp .check                      ; нет — это значимый символ, проверяем
+
+.skip_control:
+    inc esi                         ; двигаемся на байт вперёд
+    jmp .skip_ws                    ; продолжаем пропускать
 
 .check:
-    mov [cur_token_start], esi
-    
-    ; Числа
+    mov [cur_token_start], esi      ; запоминаем, где начался токен
+    movzx eax, byte [esi]           ; читаем символ
+
+    ; --- Числа: если символ между '0' и '9' ---
     cmp al, '0'
-    jl .check_sym
+    jl .check_sym                   ; меньше '0' — не цифра
     cmp al, '9'
-    jg .check_sym
-    mov ebx, esi
+    jg .check_sym                   ; больше '9' — не цифра
+    mov ebx, cur_token_val          ; ebx = адрес буфера для токена
+    xor ecx, ecx                    ; ecx = счётчик символов (= 0)
 .num_loop:
-    movzx eax, byte [esi]
+    movzx eax, byte [esi]           ; читаем следующий символ
     cmp al, '0'
-    jl .num_end
+    jl .num_end                     ; не цифра — конец числа
     cmp al, '9'
     jg .num_end
-    inc esi
-    jmp .num_loop
+    mov [ebx+ecx], al               ; записываем цифру в буфер
+    inc esi                         ; двигаемся вперёд по файлу
+    inc ecx                         ; увеличиваем счётчик
+    jmp .num_loop                   ; читаем следующую цифру
 .num_end:
-    mov byte [esi], 0
-    lea edi, [cur_token_val]
-    call .strcpy
-    mov byte [esi], al
-    mov dword [cur_token_type], TOK_NUM
-    jmp .done
+    mov byte [ebx+ecx], 0          
+    mov dword [cur_token_type], TOK_NUM  ; тип токена = число
+    jmp .done                       ; выходим из лексера
 
 .check_sym:
+    ; --- Буквы: если символ между 'a' и 'z' ---
     cmp al, 'a'
-    jl .sym_ops
+    jl .check_upper                 ; меньше 'a' — проверяем заглавные
     cmp al, 'z'
-    jg .check_upper
-    jmp .read_ident
+    jle .read_ident                 ; в диапазоне 'a'-'z' — это идентификатор
+
 .check_upper:
+    ; --- Заглавные буквы: если между 'A' и 'Z' ---
     cmp al, 'A'
-    jl .sym_ops
+    jl .sym_ops                     ; меньше 'A' — это символ-оператор
     cmp al, 'Z'
-    jg .sym_ops
+    jle .read_ident                 ; в диапазоне 'A'-'Z' — идентификатор
+    jmp .sym_ops                    ; иначе — оператор
+
 .read_ident:
-    mov ebx, esi
+    mov ebx, cur_token_val          ; ebx = адрес буфера для имени
+    xor ecx, ecx                    ; ecx = счётчик символов
 .ident_loop:
-    movzx eax, byte [esi]
+    movzx eax, byte [esi]           ; читаем символ
     cmp al, 'a'
-    jl .ident_check
+    jl .ident_check                 ; не строчная буква
     cmp al, 'z'
-    jle .ident_cont
-    cmp al, 'A'
-    jl .ident_check
-    cmp al, 'Z'
-    jle .ident_cont
-    cmp al, '0'
-    jl .ident_check
-    cmp al, '9'
-    jg .ident_check
-    cmp al, '_'
-    jne .ident_end
-.ident_cont:
-    inc esi
-    jmp .ident_loop
+    jle .ident_cont                 ; строчная буква — продолжаем
 .ident_check:
-    cmp al, '_'
-    je .ident_cont
+    cmp al, 'A'
+    jl .ident_check2                ; не заглавная
+    cmp al, 'Z'
+    jle .ident_cont                 ; заглавная — продолжаем
+.ident_check2:
+    cmp al, '0'
+    jl .ident_check3                ; не цифра
+    cmp al, '9'
+    jle .ident_cont                 ; цифра — продолжаем 
+.ident_check3:
+    cmp al, '_'                     ; подчёркивание?
+    jne .ident_end                  ; нет — конец идентификатора
+.ident_cont:                        ; работа защиты от переполнения
+    cmp ecx, 126                    ; ecx — счётчик записанных символов
+    jae .ident_skip_store           ; если ecx >= 126, пропускаем запись
+    mov [ebx+ecx], al               ; записываем символ в буфер
+    inc ecx                         ; увеличиваем счётчик
+.ident_skip_store:
+    inc esi                         ; двигаемся вперёд по файлу
+    jmp .ident_loop                 ; читаем следующий символ
 .ident_end:
-    mov byte [esi], 0
-    lea edi, [cur_token_val]
-    call .strcpy
-    mov byte [esi], al
-    
-    ; Проверка ключевых слов
-    lea eax, [cur_token_val]
-    lea ebx, [kw_let]
-    call .strcmp
-    test eax, eax
-    jz .is_let
+    mov byte [ebx+ecx], 0           ; ставим завершающий ноль
+
+    ; --- Проверка ключевых слов ---
+    lea eax, [cur_token_val]        ; eax = адрес текста токена
+    lea ebx, [kw_let]               ; ebx = адрес строки "let"
+    call _strcmp                    ; сравниваем
+    test eax, eax                   ; равны? (eax = 0)
+    jz .is_let                      ; да — это "let"
     lea eax, [cur_token_val]
     lea ebx, [kw_print]
-    call .strcmp
+    call _strcmp
     test eax, eax
-    jz .is_print
+    jz .is_print                    ; это "print"
     lea eax, [cur_token_val]
     lea ebx, [kw_if]
-    call .strcmp
+    call _strcmp
     test eax, eax
-    jz .is_if
+    jz .is_if                       ; это "if"
     lea eax, [cur_token_val]
     lea ebx, [kw_else]
-    call .strcmp
+    call _strcmp
     test eax, eax
-    jz .is_else
+    jz .is_else                     ; это "else"
     lea eax, [cur_token_val]
     lea ebx, [kw_while]
-    call .strcmp
+    call _strcmp
     test eax, eax
-    jz .is_while
-    
-    mov dword [cur_token_type], TOK_IDENT
+    jz .is_while                    ; это "while"
+    lea eax, [cur_token_val]
+    lea ebx, [kw_for]
+    call _strcmp
+    test eax, eax
+    jz .is_for                      ; это "for"
+    mov dword [cur_token_type], TOK_IDENT  ; иначе — просто идентификатор
     jmp .done
 
 .is_let:
-    mov dword [cur_token_type], TOK_LET
+    mov dword [cur_token_type], TOK_LET    ; токен = "let"
     jmp .done
 .is_print:
-    mov dword [cur_token_type], TOK_PRINT
+    mov dword [cur_token_type], TOK_PRINT  ; токен = "print"
     jmp .done
 .is_if:
-    mov dword [cur_token_type], TOK_IF
+    mov dword [cur_token_type], TOK_IF     ; токен = "if"
     jmp .done
 .is_else:
-    mov dword [cur_token_type], TOK_ELSE
+    mov dword [cur_token_type], TOK_ELSE   ; токен = "else"
     jmp .done
 .is_while:
-    mov dword [cur_token_type], TOK_WHILE
+    mov dword [cur_token_type], TOK_WHILE  ; токен = "while"
+    jmp .done
+.is_for:
+    mov dword [cur_token_type], TOK_FOR    ; токен = "for"
     jmp .done
 
-.sym_ops:
-    ; Операторы с lookahead
+.sym_ops:                           ; обработка символов-операторов
     cmp al, '='
-    je .op_eq
+    je .op_eq                       ; "=" или "=="
     cmp al, '!'
-    je .op_ne
+    je .op_ne                       ; "!="
     cmp al, '<'
-    je .op_lt
+    je .op_lt                       ; "<" или "<="
     cmp al, '>'
-    je .op_gt
+    je .op_gt                       ; ">" или ">="
     cmp al, '+'
-    je .op_single_plus
+    je .op_plus                     ; "+"
     cmp al, '-'
-    je .op_single_minus
+    je .op_minus                    ; "-"
     cmp al, '*'
-    je .op_single_mul
+    je .op_mul                      ; "*"
     cmp al, '/'
-    je .op_single_div
+    je .op_div                      ; "/"
     cmp al, '('
-    je .op_single_lparen
+    je .op_lparen                   ; "("
     cmp al, ')'
-    je .op_single_rparen
+    je .op_rparen                   ; ")"
     cmp al, '{'
-    je .op_single_lbrace
+    je .op_lbrace                   ; "{"
     cmp al, '}'
-    je .op_single_rbrace
+    je .op_rbrace                   ; "}"
     cmp al, ';'
-    je .op_single_semi
-    jmp .error_tok
+    je .op_semi                     ; ";"
+.unknown:                           ; неизвестный символ — ошибка
+    push eax                        ; сохраняем символ
+    lea eax, [msg_unknown_ch]       ; "Неизвестный символ 0x"
+    call print_str
+    pop eax                         ; восстанавливаем символ
+    call print_hex_byte             ; печатаем его в шест. сис.
+    call print_err_pos              ; печатаем позицию
+    inc dword [error_count]         ; увеличиваем счётчик ошибок
+    inc esi                         ; пропускаем символ
+    jmp .skip_ws                    ; продолжаем лексер
 
-.op_eq:
-    inc esi
-    movzx eax, byte [esi]
-    cmp al, '='
-    jne .op_single_assign
-    inc esi
+.op_eq:                             ; обработка "=" и "=="
+    inc esi                         ; смотрим следующий символ
+    cmp byte [esi], '='             ; тоже "="?
+    jne .op_assign                  ; нет — это просто "="
+    inc esi                         ; да — это "=="
     mov dword [cur_token_type], TOK_EQ
-    mov word [cur_token_val], '=='
-    mov byte [cur_token_val+2], 0
+    mov word [cur_token_val], '=='  ; записываем "==" в буфер (2 байта)
+    mov byte [cur_token_val+2], 0   ; нуль-терминатор
     jmp .done
-.op_single_assign:
-    mov dword [cur_token_type], TOK_ASSIGN
+.op_assign:
+    mov dword [cur_token_type], TOK_ASSIGN  ; токен "="
     mov byte [cur_token_val], '='
     mov byte [cur_token_val+1], 0
     jmp .done
 
-.op_ne:
+.op_ne:                             ; обработка "!="
     inc esi
-    movzx eax, byte [esi]
-    cmp al, '='
-    jne .error_tok
+    cmp byte [esi], '='             ; после "!" должен быть "="
+    jne .bad_bang                   ; нет — ошибка
     inc esi
     mov dword [cur_token_type], TOK_NE
     mov word [cur_token_val], '!='
     mov byte [cur_token_val+2], 0
     jmp .done
+.bad_bang:                          ; одинокий "!" — ошибка
+    dec esi                         ; откатываем назад
+    movzx eax, byte [esi]           ; читаем символ
+    jmp .unknown                    ; обрабатываем как неизвестный
 
-.op_lt:
+.op_lt:                             ; обработка "<" и "<="
     inc esi
-    movzx eax, byte [esi]
-    cmp al, '='
-    jne .op_single_lt
+    cmp byte [esi], '='
+    jne .op_single_lt               ; нет "=" — это просто "<"
     inc esi
     mov dword [cur_token_type], TOK_LE
     mov word [cur_token_val], '<='
@@ -348,10 +656,9 @@ next_token:
     mov byte [cur_token_val+1], 0
     jmp .done
 
-.op_gt:
+.op_gt:                             ; обработка ">" и ">="
     inc esi
-    movzx eax, byte [esi]
-    cmp al, '='
+    cmp byte [esi], '='
     jne .op_single_gt
     inc esi
     mov dword [cur_token_type], TOK_GE
@@ -364,827 +671,1296 @@ next_token:
     mov byte [cur_token_val+1], 0
     jmp .done
 
-.op_single_plus:
+.op_plus:                           ; токен "+"
     mov dword [cur_token_type], TOK_PLUS
     mov byte [cur_token_val], '+'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_minus:
+.op_minus:                          ; токен "-"
     mov dword [cur_token_type], TOK_MINUS
     mov byte [cur_token_val], '-'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_mul:
+.op_mul:                            ; токен "*"
     mov dword [cur_token_type], TOK_MUL
     mov byte [cur_token_val], '*'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_div:
+.op_div:                            ; токен "/"
     mov dword [cur_token_type], TOK_DIV
     mov byte [cur_token_val], '/'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_lparen:
+.op_lparen:                         ; токен "("
     mov dword [cur_token_type], TOK_LPAREN
     mov byte [cur_token_val], '('
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_rparen:
+.op_rparen:                         ; токен ")"
     mov dword [cur_token_type], TOK_RPAREN
     mov byte [cur_token_val], ')'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_lbrace:
+.op_lbrace:                         ; токен "{"
     mov dword [cur_token_type], TOK_LBRACE
     mov byte [cur_token_val], '{'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_rbrace:
+.op_rbrace:                         ; токен "}"
     mov dword [cur_token_type], TOK_RBRACE
     mov byte [cur_token_val], '}'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
-.op_single_semi:
+.op_semi:                           ; токен ";"
     mov dword [cur_token_type], TOK_SEMI
     mov byte [cur_token_val], ';'
     mov byte [cur_token_val+1], 0
     inc esi
     jmp .done
 
-.error_tok:
-    call error
-
-.eof:
+.eof:                               ; конец файла
+    mov [cur_token_start], esi
     mov dword [cur_token_type], TOK_EOF
     mov byte [cur_token_val], 0
 
 .done:
-    mov [parse_pos], esi
-    pop edi
+    mov [parse_pos], esi            ; сохраняем новую позицию в файле
+    pop edi                         ; восстанавливаем регистры
     pop esi
     pop ebx
-    pop ebp
-    ret
+    ret                             ; возврат на вызов функции
 
-.strcpy:
+; ============================================================================
+;  _strcmp — сравнение двух строк (eax и ebx). Возвращает 0 если равны, 1 если нет
+; ============================================================================
+_strcmp:
+    push esi                       
     push edi
-    push esi
-    mov esi, ebx
-.cp_loop:
-    mov al, [esi]
-    mov [edi], al
-    test al, al
-    jz .cp_done
-    inc esi
-    inc edi
-    jmp .cp_loop
-.cp_done:
-    pop esi
-    pop edi
-    ret
-
-.strcmp:
-    push ebx
     push edx
-    xor edx, edx
+    mov esi, eax                    ; esi = первая строка
+    mov edi, ebx                    ; edi = вторая строка
+    xor edx, edx                    ; edx = индекс символа 
 .sc_loop:
-    movzx ecx, byte [eax+edx]
-    movzx ebx, byte [ebx+edx]
-    cmp cl, bl
-    jne .sc_ne
-    test cl, cl
-    jz .sc_eq
-    inc edx
+    movzx eax, byte [esi+edx]       ; читаем символ из первой строки
+    movzx ebx, byte [edi+edx]       ; читаем символ из второй строки
+    cmp al, bl                      ; равны?
+    jne .sc_ne                      ; нет — строки разные
+    test al, al                     ; оба нуля ?
+    jz .sc_eq                       ; да — строки равны
+    inc edx                         ; нет — проверяем следующий символ
     jmp .sc_loop
 .sc_eq:
-    xor eax, eax
-    pop edx
-    pop ebx
-    ret
+    xor eax, eax                    ; возвращаем 0 (равны)
+    jmp .sc_out
 .sc_ne:
-    mov eax, 1
-    pop edx
-    pop ebx
+    mov eax, 1                      ; возвращаем 1 (не равны)
+.sc_out:
+    pop edx                         ; восстанавливаем регистры
+    pop edi
+    pop esi
     ret
 
-expect:
-    push ebp
-    mov ebp, esp
-    mov eax, [ebp+8]
-    cmp eax, [cur_token_type]
-    jne .err
-    call next_token
-    pop ebp
-    ret 4
-.err:
-    call error
+; ============================================================================
+;  Парсер 
+; ============================================================================
 
-parse_program:
+; expect — ожидает увидеть конкретный токен, иначе ошибка
+; Аргумент передаётся через стек: push тип токена; call expect
+expect:
+    push ebp                        
+    mov ebp, esp
+    mov eax, [ebp+8]                ; eax = ожидаемый тип токена
+    cmp eax, [cur_token_type]       ; совпадает с текущим?
+    jne .fail                       ; нет — ошибка
+    call next_token                 ; да — читаем следующий токен
+    jmp .out
+.fail:
+    call error_expected             ; вывад сообщение ошибки
+.out:
+    pop ebp                        
+    ret 4                           ; возврат + очистка 4 байт аргумента со стека
+
+; error_expected — печатает "Ошибка синтаксиса: неожиданный токен" + позиция
+error_expected:
+    inc dword [error_count]         ; увеличиваем счётчик ошибок
+    lea eax, [msg_err_expected]
+    call print_str
+    call print_err_pos              ; печатаем позицию ошибки
+    ret
+
+; error_unexpected — печатает "Ошибка синтаксиса: нераспознанный оператор"
+error_unexpected:
+    inc dword [error_count]
+    lea eax, [msg_err_unexpected]
+    call print_str
+    call print_err_pos
+    ret
+
+; skip_to_recovery — пропускает токены до ';' или '}'
+skip_to_recovery:
+.loop:
+    mov eax, [cur_token_type]       ; текущий токен
+    cmp eax, TOK_EOF
+    je .done                        ; конец файла — стоп
+    cmp eax, TOK_SEMI
+    je .skip_semi                   ; нашли ';' — пропускаем его тоже
+    cmp eax, TOK_RBRACE 
+    je .done                        ; нашли '}' — стоп 
+    call next_token                 ; читаем следующий токен
+    jmp .loop                       ; продолжаем пропускать
+.skip_semi:
+    call next_token                 ; пропускаем саму ';'
+.done:
+    ret
+
+; alloc_node — выделяет новый узел AST из node_pool
+; 7 аргументов со стека: type, name, val, c1, c2, c3, next
+alloc_node:
     push ebp
     mov ebp, esp
     push ebx
-    push esi
-    
-    xor esi, esi            ; esi = первый stmt (sibling chain)
-    xor ebx, ebx            ; ebx = последний stmt
-    
-.loop:
-    cmp dword [cur_token_type], TOK_EOF
-    je .done
-    
+    push ecx
+    mov eax, [node_count]           ; сколько узлов уже выделено
+    cmp eax, NODE_MAX               ; достигли лимита (512)?
+    jae .overflow                   ; да — ошибка переполнения
+    imul eax, eax, NODE_SIZE        ; eax = номер узла * 28 = смещение в пуле
+    lea ebx, [node_pool + eax]      ; ebx = адрес нового узла в пуле
+    mov ecx, [ebp+8]                ; читаем аргументы со стека
+    mov [ebx+N_TYPE], ecx           ; записываем тип узла
+    mov ecx, [ebp+12]
+    mov [ebx+N_NAME], ecx           ; записываем имя
+    mov ecx, [ebp+16]
+    mov [ebx+N_VAL], ecx            ; записываем значение
+    mov ecx, [ebp+20]
+    mov [ebx+N_C1], ecx             ; первый приёмыш
+    mov ecx, [ebp+24]
+    mov [ebx+N_C2], ecx             ; второй приёмыш
+    mov ecx, [ebp+28]
+    mov [ebx+N_C3], ecx             ; третий приёмыш
+    mov ecx, [ebp+32]
+    mov [ebx+N_NEXT], ecx           ; следующий узел в списке
+    inc dword [node_count]          ; увеличиваем счётчик узлов
+    mov eax, ebx                    ; возвращаем адрес нового узла
+    pop ecx
+    pop ebx
+    pop ebp
+    ret 28                          ; возврат + очистка 7 аргументов (7*4=28)
+.overflow:
+    lea eax, [msg_err_overflow]     ; "Ошибка: закончился пул узлов"
+    call print_str
+    mov eax, SYS_EXIT               ; аварийное завершение
+    mov ebx, 2                      
+    int 0x80
+
+; strdup_alloc — копирует строку из [ebp+8] в string_pool, возвращает адрес копии
+strdup_alloc:
+    push ebp
+    mov ebp, esp
     push esi
     push ebx
-    call parse_stmt
-    mov edi, eax
+    push edx
+    mov esi, [ebp+8]                ; esi = адрес исходной строки
+    mov edx, [string_pool_pos]      ; edx = текущая позиция в пуле строк
+    lea ebx, [string_pool + edx]    ; ebx = адрес, куда копировать
+    mov edx, ebx                    ; сохраняем начало для возврата
+.cp:
+    mov al, [esi]                   ; читаем символ из исходной строки
+    mov [ebx], al                   ; записываем в пул
+    inc esi                         ; двигаемся по исходной
+    inc ebx                         ; двигаемся по пулу
+    test al, al                     ; ноль?
+    jnz .cp                         ; нет — копируем дальше
+    sub ebx, edx                    ; ebx = длина скопированной строки
+    add [string_pool_pos], ebx      ; сдвигаем позицию в пуле
+    mov eax, edx                    ; возвращаем адрес копии в пуле
+    pop edx
     pop ebx
     pop esi
-    
-    test esi, esi
-    jz .first
-    mov [ebx+20], edi      
-    mov ebx, edi
+    pop ebp
+    ret 4                           ; очистка 1 аргумента
+
+; parse_program — парсит всю программу 
+; Возвращает в eax корневой узел Program
+parse_program:
+    push ebx
+    push esi
+    xor esi, esi                    ; esi = первый узел списка 
+    xor ebx, ebx                    ; ebx = последний узел списка (= 0)
+.loop:
+    mov eax, [cur_token_type]       ; текущий токен
+    cmp eax, TOK_EOF
+    je .done                        ; конец файла — выходим
+    cmp eax, TOK_RBRACE
+    je .unexpected                  ; лишняя '}' — ошибка
+    cmp eax, TOK_RPAREN
+    je .unexpected                  ; лишняя ')' — ошибка
+    call parse_stmt                 ; парсим одно утверждение
+    test eax, eax                   ; eax = 0? 
+    jz .skip_error                  ; да — пропускаем до восстановления
+    test esi, esi                   ; esi = 0? (первый узел?)
+    jz .first                       ; да — запоминаем как первый
+    mov [ebx+N_NEXT], eax           ; нет — прицепляем к предыдущему
+    mov ebx, eax                    ; ebx = теперь последний
     jmp .loop
 .first:
-    mov esi, edi
-    mov ebx, edi
+    mov esi, eax                    ; esi = первый узел
+    mov ebx, eax                    ; ebx = последний 
     jmp .loop
-
+.skip_error:
+    call skip_to_recovery           
+    jmp .loop                       ; продолжаем парсить
+.unexpected:
+    call error_unexpected           
+    call next_token                 
+    jmp .loop
 .done:
-    ; Создаём узел Program
-    push dword 0            ; sibling
-    push dword 0            ; child3
-    push dword 0            ; child2
-    push esi                ; child1 (первый stmt)
-    push name_program       ; value_ptr
-    push dword NODE_PROGRAM ; type
-    call alloc_node
-    
+    push dword 0                    ; next = 0
+    push dword 0                    ; c3 = 0
+    push dword 0                    ; c2 = 0
+    push esi                        ; c1 = первая строка или что то на подобии(let x =5; что то такое) в списке
+    push dword 0                    ; val = 0
+    push name_program               ; имя = "Program"
+    push dword NODE_PROGRAM         ; тип = NODE_PROGRAM
+    call alloc_node                 ; создаём корневой узел
     pop esi
     pop ebx
-    pop ebp
+    ret                             ; eax = адрес корневого узла
+
+; parse_stmt — парсит одно утверждение (let/print/if/{}/assign)
+parse_stmt:
+    mov eax, [cur_token_type]       ; смотрим на текущий токен
+    cmp eax, TOK_LET
+    je parse_var_dec                ; "let" → объявление переменной
+    cmp eax, TOK_PRINT
+    je parse_print_stmt             ; "print" → вывод
+    cmp eax, TOK_IF
+    je parse_if_stmt                ; "if" → условие
+    cmp eax, TOK_LBRACE
+    je parse_block                  ; "{" → блок
+    cmp eax, TOK_IDENT
+    je parse_assign_stmt            ; имя → присваивание
+    cmp eax, TOK_WHILE
+    je parse_while_stmt             ; "while" → цикл while
+    cmp eax, TOK_FOR
+    je parse_for_stmt               ; "for" → цикл for
+    call error_unexpected           ; ничего не подошло — ошибка
+    xor eax, eax                    ; возвращаем 0 (ошибка)
     ret
 
-parse_stmt:
-    push ebp
-    mov ebp, esp
+; parse_var_dec — парсит "let имя = выражение;" 
+parse_var_dec:
+    call parse_var_dec_core
+    push eax                        ; сохраняем узел 
+    push dword TOK_SEMI             ; ожидаем ";"
+    call expect
+    pop eax                         ; eax = узел VarDec
+    ret
+
+; parse_var_dec_core — парсит "let имя = выражение" без ";" 
+parse_var_dec_core:
     push ebx
-    
+    push esi
+    push dword TOK_LET              ; ожидаем токен "let"
+    call expect
+    lea eax, [cur_token_val]        ; eax = текст имени переменной
+    push eax
+    call strdup_alloc               ; копируем имя в string_pool
+    mov ebx, eax                    ; ebx = адрес копии имени
+    push dword TOK_IDENT            ; ожидаем токен-идентификатор
+    call expect
+    push dword TOK_ASSIGN           ; ожидаем "="
+    call expect
+    call parse_expr                 ; парсим выражение справа от "="
+    mov esi, eax                    ; esi = корень выражения (AST)
+    push dword 0                    ; next = 0
+    push dword 0                    ; c3 = 0
+    push dword 0                    ; c2 = 0
+    push esi                        ; c1 = выражение
+    push ebx                        ; val = имя переменной
+    push name_vardec                ; имя = "VarDec"
+    push dword NODE_VAR_DEC         ; тип = NODE_VAR_DEC
+    call alloc_node                 ; создаём узел объявления
+    pop esi
+    pop ebx
+    ret                             ; eax = адрес узла VarDec
+
+; parse_assign_stmt — парсит "имя = выражение;" 
+parse_assign_stmt:
+    call parse_assign_core
+    push eax
+    push dword TOK_SEMI             ; ожидаем ";"
+    call expect
+    pop eax                         ; eax = узел Assign
+    ret
+
+; parse_assign_core — парсит "имя = выражение" без ";" 
+parse_assign_core:
+    push ebx
+    push esi
+    lea eax, [cur_token_val]        ; eax = текст имени
+    push eax
+    call strdup_alloc               ; копируем в string_pool
+    mov ebx, eax                    ; ebx = адрес имени
+    push dword TOK_IDENT            
+    call expect
+    push dword TOK_ASSIGN           ; ожидаем "="
+    call expect
+    call parse_expr                 ; парсим выражение
+    mov esi, eax                    ; esi = AST выражения
+    push dword 0                    ; next
+    push dword 0                    ; c3
+    push dword 0                    ; c2
+    push esi                        ; c1 = выражение
+    push ebx                        ; val = имя
+    push name_assign                ; имя = "Assign"
+    push dword NODE_ASSIGN          ; тип = NODE_ASSIGN
+    call alloc_node
+    pop esi
+    pop ebx
+    ret
+
+; parse_print_stmt — парсит "print выражение;"
+parse_print_stmt:
+    push ebx
+    push dword TOK_PRINT            
+    call expect
+    call parse_expr                 ; парсим выражение для вывода
+    mov ebx, eax                    ; ebx = AST выражения
+    push dword TOK_SEMI             ; ожидаем ";"
+    call expect
+    push dword 0                    ; next
+    push dword 0                    ; c3
+    push dword 0                    ; c2
+    push ebx                        ; c1 = выражение
+    push dword 0                    ; val = 0
+    push name_print                 ; имя = "Print"
+    push dword NODE_PRINT           ; тип = NODE_PRINT
+    call alloc_node
+    pop ebx
+    ret
+
+; parse_if_stmt — парсит "if (выражение) блок [else блок]"
+parse_if_stmt:
+    push ebx
+    push esi
+    push edi
+    push dword TOK_IF               
+    call expect
+    push dword TOK_LPAREN        
+    call expect
+    call parse_expr                 ; парсим условие
+    mov ebx, eax                    ; ebx = AST условия
+    push dword TOK_RPAREN          
+    call expect
+    call parse_block                ; парсим then-блок (в {})
+    mov esi, eax                    ; esi = AST then-блока
+    xor edi, edi                    ; edi = AST else-блока (= 0, пока нет)
+    cmp dword [cur_token_type], TOK_ELSE  ; следующий токен = "else"?
+    jne .no_else                    ; нет — else нет
+    push dword TOK_ELSE             ; да — ожидаем "else"
+    call expect
+    call parse_block                ; парсим else-блок
+    mov edi, eax                    ; edi = AST else-блока
+.no_else:
+    push dword 0                    ; next = 0
+    push edi                        ; c3 = else-блок (может быть 0)
+    push esi                        ; c2 = then-блок
+    push ebx                        ; c1 = условие
+    push dword 0                    ; val = 0
+    push name_if                    ; имя = "If"
+    push dword NODE_IF              ; тип = NODE_IF
+    call alloc_node
+    pop edi
+    pop esi
+    pop ebx
+    ret
+
+; parse_while_stmt — парсит "while (условие) блок"
+; AST: While(c1 = условие, c2 = тело)
+parse_while_stmt:
+    push ebx
+    push esi
+    push dword TOK_WHILE            
+    call expect
+    push dword TOK_LPAREN          
+    call expect
+    call parse_expr                 ; парсим условие
+    mov ebx, eax                    ; ebx = AST условия
+    push dword TOK_RPAREN           ; ожидаем ")"
+    call expect
+    call parse_block                ; парсим тело цикла (в {})
+    mov esi, eax                    ; esi = AST тела
+    push dword 0                    ; next = 0
+    push dword 0                    ; c3 = 0
+    push esi                        ; c2 = тело
+    push ebx                        ; c1 = условие
+    push dword 0                    ; val = 0
+    push name_while                 ; имя = "While"
+    push dword NODE_WHILE           ; тип = NODE_WHILE
+    call alloc_node
+    pop esi
+    pop ebx
+    ret
+
+; parse_for_stmt — парсит "for (init; условие; шаг) блок"
+
+parse_for_stmt:
+    push ebx
+    push esi
+    push edi
+    push dword TOK_FOR              ; ожидаем "for"
+    call expect
+    push dword TOK_LPAREN           ; ожидаем "("
+    call expect
+
+    ; --- init ---
     mov eax, [cur_token_type]
     cmp eax, TOK_LET
-    je .var_dec
-    cmp eax, TOK_PRINT
-    je .print_stmt
-    cmp eax, TOK_IF
-    je .if_stmt
-    cmp eax, TOK_WHILE
-    je .while_stmt
-    cmp eax, TOK_LBRACE
-    je .block
+    je .init_let
     cmp eax, TOK_IDENT
-    je .assign_stmt
-    call error
-
-.var_dec:
-    call parse_var_dec
-    jmp .done
-.print_stmt:
-    call parse_print_stmt
-    jmp .done
-.if_stmt:
-    call parse_if_stmt
-    jmp .done
-.while_stmt:
-    call parse_while_stmt
-    jmp .done
-.block:
-    call parse_block
-    jmp .done
-.assign_stmt:
-    call parse_assign_stmt
-    jmp .done
-
-.done:
-    pop ebx
-    pop ebp
-    ret
-
-parse_var_dec:
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    
-    push dword TOK_LET
+    je .init_assign
+    call error_unexpected           ; init должен быть let или присваиванием
+    xor ebx, ebx                    ; если 0 то init нет
+    jmp .after_init
+.init_let:
+    call parse_var_dec_core         ; "let i = 0" (без ";")
+    mov ebx, eax                    ; ebx = AST init
+    jmp .after_init
+.init_assign:
+    call parse_assign_core          ; "i = 0" (без ";")
+    mov ebx, eax                    ; ebx = AST init
+.after_init:
+    push dword TOK_SEMI             ; ожидаем ";" после init
     call expect
-    
-    ; Сохраняем имя идентификатора
-    lea eax, [cur_token_val]
-    push eax
-    call .strdup
-    mov ebx, eax
-    add esp, 4
-    
-    push dword TOK_IDENT
-    call expect
-    
-    push dword TOK_ASSIGN
-    call expect
-    
+
+    ; --- условие ---
     call parse_expr
-    mov esi, eax
-    
-    push dword TOK_SEMI
+    mov esi, eax                    ; esi = AST условия
+    push dword TOK_SEMI             ; ожидаем ";" после условия
     call expect
-    
-    ; Узел VarDec: child1=ident_name, child2=expr
-    push dword 0            ; sibling
-    push dword 0            ; child3
-    push esi                ; child2 (expr)
-    push ebx                ; child1 (ident)
-    push name_vardec
-    push dword NODE_VAR_DEC
-    call alloc_node
-    
-    pop esi
-    pop ebx
-    pop ebp
-    ret
 
-.strdup:
-    ; Аргумент: [esp+4] = src строка
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    push edi
-    
-    mov esi, [ebp+8]
-    push 64
-    call malloc
-    add esp, 4
-    mov edi, eax
-    mov ebx, eax
-.cp:
-    mov al, [esi]
-    mov [edi], al
-    test al, al
-    jz .done
-    inc esi
-    inc edi
-    jmp .cp
-.done:
-    mov eax, ebx
-    pop edi
-    pop esi
-    pop ebx
-    pop ebp
-    ret 4
+    ; --- шаг ---
+    cmp dword [cur_token_type], TOK_IDENT
+    jne .bad_step
+    call parse_assign_core          ; "i = i + 1" (без ";")
+    mov edi, eax                    ; edi = AST шага
+    jmp .step_done
+.bad_step:
+    call error_unexpected           ; шаг должен быть присваиванием
+    xor edi, edi                    ; тоже самое что и выше смотри и читай
+.step_done:
+    push dword TOK_RPAREN           ; ожидаем ")"
+    call expect
 
-parse_assign_stmt:
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    
-    lea eax, [cur_token_val]
-    push eax
-    call .strdup
-    mov ebx, eax
-    
-    push dword TOK_IDENT
-    call expect
-    push dword TOK_ASSIGN
-    call expect
-    
-    call parse_expr
-    mov esi, eax
-    
-    push dword TOK_SEMI
-    call expect
-    
-    push dword 0
-    push dword 0
-    push esi
-    push ebx
-    push name_assign
-    push dword NODE_ASSIGN
-    call alloc_node
-    
-    pop esi
-    pop ebx
-    pop ebp
-    ret
+    ; --- тело ---(основа нашего дырявого цикла)
+    call parse_block                ; eax = Block тела
+    mov [eax + N_NEXT], edi         ; после выполнения этой хрени идём к шагу
 
-parse_print_stmt:
-    push ebp
-    mov ebp, esp
-    push ebx
-    
-    push dword TOK_PRINT
-    call expect
-    
-    call parse_expr
-    mov ebx, eax
-    
-    push dword TOK_SEMI
-    call expect
-    
+    push dword 0                    
     push dword 0
     push dword 0
-    push ebx
-    push dword 0
-    push name_print
-    push dword NODE_PRINT
-    call alloc_node
-    
-    pop ebx
-    pop ebp
-    ret
-
-parse_if_stmt:
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    push edi
-    
-    push dword TOK_IF
-    call expect
-    push dword TOK_LPAREN
-    call expect
-    
-    call parse_expr
-    mov ebx, eax            ; condition
-    
-    push dword TOK_RPAREN
-    call expect
-    
-    call parse_block
-    mov esi, eax            ; then_block
-    
-    ; Проверяем наличие else
-    xor edi, edi
-    cmp dword [cur_token_type], TOK_ELSE
-    jne .no_else
-    
-    push dword TOK_ELSE
-    call expect
-    call parse_block
-    mov edi, eax
-    
-.no_else:
-    ; Узел If: child1=cond, child2=then, child3=else
-    push dword 0
-    push edi                ; child3 (else)
-    push esi                ; child2 (then)
-    push ebx                ; child1 (cond)
-    push name_if
-    push dword NODE_IF
-    call alloc_node
-    
-    pop edi
-    pop esi
-    pop ebx
-    pop ebp
-    ret
-
-parse_while_stmt:
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    
-    push dword TOK_WHILE
-    call expect
-    push dword TOK_LPAREN
-    call expect
-    
-    call parse_expr
-    mov ebx, eax
-    
-    push dword TOK_RPAREN
-    call expect
-    
-    call parse_block
-    mov esi, eax
-    
-    push dword 0
-    push dword 0
-    push esi
-    push ebx
-    push name_while
-    push dword NODE_WHILE
-    call alloc_node
-    
-    pop esi
-    pop ebx
-    pop ebp
-    ret
-
-parse_block:
-    push ebp
-    mov ebp, esp
-    push ebx
-    push esi
-    
-    push dword TOK_LBRACE
-    call expect
-    
-    xor esi, esi
-    xor ebx, ebx
-    
-.loop:
-    cmp dword [cur_token_type], TOK_RBRACE
-    je .end_loop
-    
-    push esi
-    push ebx
-    call parse_stmt
-    mov edi, eax
-    pop ebx
-    pop esi
-    
-    test esi, esi
-    jz .first
-    mov [ebx+20], edi
-    mov ebx, edi
-    jmp .loop
-.first:
-    mov esi, edi
-    mov ebx, edi
-    jmp .loop
-
-.end_loop:
-    push dword TOK_RBRACE
-    call expect
-    
-    push dword 0
-    push dword 0
-    push esi
+    push eax                        ; c1 = body =
     push dword 0
     push name_block
     push dword NODE_BLOCK
-    call alloc_node
-    
+    call alloc_node                 ; eax = внутренний Block
+
+    push dword 0                    ; While(условие , код внутри цикла)
+    push dword 0
+    push eax                        ; c2 = внутренний цикл
+    push esi                        ; c1 = условие
+    push dword 0
+    push name_while
+    push dword NODE_WHILE
+    call alloc_node                 ; eax = While
+
+    test ebx, ebx                   ; init был разобран?
+    jz .no_init
+    mov [ebx + N_NEXT], eax         ; init -> while
+    mov eax, ebx                    ; начало списка = init
+.no_init:
+    push dword 0                    ; внешний Block { иницилизаци(init); while }
+    push dword 0
+    push dword 0
+    push eax                        ; c1 = первый statement (init или while)
+    push dword 0
+    push name_block
+    push dword NODE_BLOCK
+    call alloc_node                 ; eax = внешний Block
+    pop edi
     pop esi
     pop ebx
-    pop ebp
     ret
 
+; parse_block — парсит блок в фигурных скобках 
+parse_block:
+    push ebx
+    push esi
+    push edi
+    push dword TOK_LBRACE           
+    call expect
+    xor esi, esi                    ; esi = первый statement в блоке
+    xor ebx, ebx                    ; ebx = последний statement
+.loop:
+    mov eax, [cur_token_type]
+    cmp eax, TOK_RBRACE
+    je .end_loop                    
+    cmp eax, TOK_EOF
+    je .eof_in_block                ; конец файла внутри блока — ошибка
+    call parse_stmt                 ; парсим statement
+    test eax, eax                   ; ошибка?
+    jz .skip_error                  ; да — восстановление
+    test esi, esi                   ; первый statement?
+    jz .first
+    mov [ebx+N_NEXT], eax           ; прицепляем к списку
+    mov ebx, eax
+    jmp .loop
+.first:
+    mov esi, eax
+    mov ebx, eax
+    jmp .loop
+.skip_error:
+    call skip_to_recovery
+    jmp .loop
+.eof_in_block:
+    call error_expected             ; ошибка: ожидали "}"
+    jmp .build_node                 ; всё равно строим узел из того, что есть
+.end_loop:
+    push dword TOK_RBRACE           
+    call expect
+.build_node:
+    push dword 0                    ; next
+    push dword 0                    ; c3
+    push dword 0                    ; c2
+    push esi                        ; c1 = первый statement блока
+    push dword 0                    ; val
+    push name_block                 ; имя = "Block"
+    push dword NODE_BLOCK           ; тип = NODE_BLOCK
+    call alloc_node
+    pop edi
+    pop esi
+    pop ebx
+    ret
+
+; ============================================================================
+;  Парсер выражений 
+;  expr → comparison → additive → term → unary → factor
+; ============================================================================
+
+; parse_expr — верхний уровень, просто передаёт управление
 parse_expr:
-    jmp parse_comparison
+    jmp parse_comparison            ; начинаем с самого низкого приоритета
 
+; parse_comparison — операции ==, !=, <, >, <=, >= (низкий приоритет)
 parse_comparison:
-    push ebp
-    mov ebp, esp
     push ebx
     push esi
-    
-    call parse_term
-    mov ebx, eax
+    call parse_additive             ; сначала парсим левую часть (сложение/вычитание)
+    mov ebx, eax                    ; ebx = левый операнд
+.loop:
+    mov eax, [cur_token_type]       ; текущий токен
+    cmp eax, TOK_EQ                 ; == ?
+    je .is_op
+    cmp eax, TOK_NE                 ; != ?
+    je .is_op
+    cmp eax, TOK_LT                 ; < ?
+    je .is_op
+    cmp eax, TOK_GT                 ; > ?
+    je .is_op
+    cmp eax, TOK_LE                 ; <= ?
+    je .is_op
+    cmp eax, TOK_GE                 ; >= ?
+    je .is_op
+    jmp .done                      
+.is_op:
+    lea eax, [cur_token_val]        ; eax = текст оператора ("==", "<="...)
+    push eax
+    call strdup_alloc               ; копируем в string_pool
+    mov esi, eax                    ; esi = адрес строки оператора
+    call next_token                 ; читаем следующий токен
+    call parse_additive             ; парсим правую часть
+    push dword 0                    ; next = 0
+    push dword 0                    ; c3 = 0
+    push eax                        ; c2 = правый операнд
+    push ebx                        ; c1 = левый операнд
+    push esi                        ; val = строка оператора
+    push name_binop                 ; имя = "BinOp"
+    push dword NODE_BINOP           ; тип = NODE_BINOP
+    call alloc_node                 ; создаём узел бинарной операции
+    mov ebx, eax                    ; ebx = новый результат
+    jmp .loop                       ; проверяем следующий оператор
+.done:
+    mov eax, ebx                    ; возвращаем результат
+    pop esi
+    pop ebx
+    ret
 
+; parse_additive — операции + и - (средний приоритет)
+parse_additive:
+    push ebx
+    push esi
+    call parse_term                 ; сначала парсим умножение/деление
+    mov ebx, eax
 .loop:
     mov eax, [cur_token_type]
-    cmp eax, TOK_EQ
+    cmp eax, TOK_PLUS               ; + ?
     je .is_op
-    cmp eax, TOK_NE
-    je .is_op
-    cmp eax, TOK_LT
-    je .is_op
-    cmp eax, TOK_GT
-    je .is_op
-    cmp eax, TOK_LE
-    je .is_op
-    cmp eax, TOK_GE
+    cmp eax, TOK_MINUS              ; - ?
     je .is_op
     jmp .done
-
 .is_op:
     lea eax, [cur_token_val]
     push eax
-    call .strdup
+    call strdup_alloc
     mov esi, eax
-    
     call next_token
-    
-    call parse_term
-    
-    ; Узел BinOp: child1=left, child2=right
+    call parse_term                 ; правая часть
     push dword 0
     push dword 0
-    push eax                ; right
-    push ebx                ; left
-    push esi                ; op name
+    push eax                        ; c2 = правый
+    push ebx                        ; c1 = левый
+    push esi                        ; val = оператор
+    push name_binop
     push dword NODE_BINOP
     call alloc_node
-    
     mov ebx, eax
     jmp .loop
-
 .done:
     mov eax, ebx
     pop esi
     pop ebx
-    pop ebp
     ret
 
+; parse_term — операции * и / (высокий приоритет)
 parse_term:
-    push ebp
-    mov ebp, esp
     push ebx
     push esi
-    
-    call parse_unary
+    call parse_unary                ; сначала парсим унарные операции
     mov ebx, eax
-
 .loop:
     mov eax, [cur_token_type]
-    cmp eax, TOK_MUL
+    cmp eax, TOK_MUL                ; * ?
     je .is_op
-    cmp eax, TOK_DIV
+    cmp eax, TOK_DIV                ; / ?
     je .is_op
     jmp .done
-
 .is_op:
     lea eax, [cur_token_val]
     push eax
-    call .strdup
+    call strdup_alloc
     mov esi, eax
-    
     call next_token
-    call parse_unary
-    
+    call parse_unary                ; правая часть
     push dword 0
     push dword 0
     push eax
     push ebx
     push esi
+    push name_binop
     push dword NODE_BINOP
     call alloc_node
-    
     mov ebx, eax
     jmp .loop
-
 .done:
     mov eax, ebx
     pop esi
     pop ebx
-    pop ebp
     ret
 
+; parse_unary — унарный минус (-x), допускает "--x"
 parse_unary:
-    push ebp
-    mov ebp, esp
     push ebx
-    
-    cmp dword [cur_token_type], TOK_MINUS
-    jne .no_unary
-    
-    call next_token
-    call parse_factor
-    mov ebx, eax
-    
-    ; Узел Unary: child1=operand
-    push dword 0
-    push dword 0
-    push ebx
-    push name_unary
-    push dword NODE_UNARY
+    cmp dword [cur_token_type], TOK_MINUS  ; текущий токен = "-"?
+    jne .no_unary                   ; нет — идём к factor
+    call next_token                 ; да — пропускаем "-"
+    call parse_unary                ; рекурсивно парсим операнд (допускаем "--x")
+    mov ebx, eax                    ; ebx = операнд
+    push dword 0                    ; next
+    push dword 0                    ; c3
+    push dword 0                    ; c2
+    push ebx                        ; c1 = операнд
+    push dword 0                    ; val = 0 
+    push name_unary                 ; имя = "Unary"
+    push dword NODE_UNARY           ; тип = NODE_UNARY
     call alloc_node
     jmp .done
-
 .no_unary:
-    call parse_factor
-
+    call parse_factor               
 .done:
     pop ebx
-    pop ebp
     ret
 
+; parse_factor — самый нижний уровень: число, имя, (выражение)
 parse_factor:
-    push ebp
-    mov ebp, esp
     push ebx
-    
     mov eax, [cur_token_type]
     cmp eax, TOK_NUM
-    je .is_num
+    je .is_num                      ; число
     cmp eax, TOK_IDENT
-    je .is_ident
+    je .is_ident                    ; имя переменной
     cmp eax, TOK_LPAREN
-    je .is_lparen
-    call error
-
+    je .is_lparen                   ; скобочное выражение
+    call error_unexpected           ; ничего не подошло — ошибка
+    xor eax, eax                    ; возвращаем 0
+    pop ebx
+    ret
 .is_num:
-    lea eax, [cur_token_val]
+    lea eax, [cur_token_val]        ; eax = текст числа
     push eax
-    call .strdup
-    mov ebx, eax
-    
-    push dword TOK_NUM
+    call strdup_alloc               
+    mov ebx, eax                    ; ebx = адрес копии
+    push dword TOK_NUM             
     call expect
-    
-    push dword 0
-    push dword 0
-    push dword 0
-    push ebx
-    push name_num
-    push dword NODE_NUM
+    push dword 0                    ; next
+    push dword 0                    ; c3
+    push dword 0                    ; c2
+    push dword 0                    ; c1
+    push ebx                        ; val = строка с числом
+    push name_num                   ; имя = "Num"
+    push dword NODE_NUM             ; тип = NODE_NUM
     call alloc_node
     jmp .done
-
 .is_ident:
-    lea eax, [cur_token_val]
+    lea eax, [cur_token_val]        ; eax = текст имени
     push eax
-    call .strdup
+    call strdup_alloc
     mov ebx, eax
-    
-    push dword TOK_IDENT
+    push dword TOK_IDENT            ; ожидаем токен-идентификатор
     call expect
-    
     push dword 0
     push dword 0
     push dword 0
-    push ebx
-    push name_ident
-    push dword NODE_IDENT
+    push dword 0
+    push ebx                        ; val = имя переменной
+    push name_ident                 ; имя = "Ident"
+    push dword NODE_IDENT           ; тип = NODE_IDENT
     call alloc_node
     jmp .done
-
 .is_lparen:
-    push dword TOK_LPAREN
+    push dword TOK_LPAREN           
     call expect
-    
-    call parse_expr
-    mov ebx, eax
-    
-    push dword TOK_RPAREN
+    call parse_expr                 ; рекурсивно парсим выражение в скобках
+    mov ebx, eax                    ; ebx = AST выражения
+    push dword TOK_RPAREN           
     call expect
-    
-    mov eax, ebx
-
+    mov eax, ebx                    ; возвращаем выражение 
 .done:
     pop ebx
-    pop ebp
     ret
 
+; ============================================================================
+;  Печать AST 
+; ============================================================================
 print_ast:
     push ebp
     mov ebp, esp
     push ebx
     push esi
     push edi
-    
-    mov esi, [ebp+8]        ; node
-    mov edi, [ebp+12]       ; depth
-    
-    test esi, esi
-    jz .done
-    
-    ; Вычисляем отступ
-    mov eax, edi
-    imul eax, eax, 2
-    mov ebx, 60
-    sub ebx, eax
-    cmp ebx, 0
-    jg .ok
-    mov ebx, 0
-.ok:
-    lea ecx, [spaces]
-    add ecx, ebx
-    
-    ; Печатаем узел
-    mov eax, [esi]          ; type
-    cmp eax, NODE_NUM
-    je .print_leaf
-    cmp eax, NODE_IDENT
-    je .print_leaf
-    
-    ; Узел с детьми
-    push dword 0            ; выравнивание
-    push dword [esi+4]      ; value/name
-    push ecx                ; indent
-    push fmt_indent
-    call printf
-    add esp, 16
-    
-    ; Рекурсия по детям
-    push edi
-    inc dword [esp]
-    push dword [esi+16]     ; child3
-    call print_ast
-    add esp, 8
-    
-    push edi
-    inc dword [esp]
-    push dword [esi+12]     ; child2
-    call print_ast
-    add esp, 8
-    
-    push edi
-    inc dword [esp]
-    push dword [esi+8]      ; child1
-    call print_ast
-    add esp, 8
-    
-    ; Рекурсия по sibling
-    push edi
-    push dword [esi+20]     ; sibling
-    call print_ast
-    add esp, 8
-    
-    jmp .done
+    mov esi, [ebp+8]                ; esi = адрес узла
+    test esi, esi                   ; узел = 0?
+    jz .done                        ; да — ничего не печатаем
 
-.print_leaf:
-    push dword 0
-    push dword [esi+4]
-    push ecx
-    push fmt_val
-    call printf
-    add esp, 16
-    
+    ; --- Печатаем отступ  ---
+    mov edi, [ebp+12]               ; edi = глубина
+.indent:
+    test edi, edi                   ; глубина = 0?
+    jz .indent_done                 ; да — отступ не нужен
+    lea eax, [indent_str]           ; eax = "  " (два пробела)
+    call print_str
+    dec edi                         ; уменьшаем счётчик глубины
+    jmp .indent                     ; печатаем следующий отступ
+.indent_done:
+
+    ; --- Печатаем имя узла ---
+    mov eax, [esi+N_NAME]           ; eax = адрес имени 
+    call print_str
+
+    ; --- Печатаем значение в кавычках ---
+    mov eax, [esi+N_VAL]            ; eax = адрес значения
+    test eax, eax                   ; = 0? 
+    jz .no_val                      ; да — пропускаем
+    push eax                        ; сохраняем адрес значения
+    lea eax, [msg_val_open]         ; " '"
+    call print_str
+    pop eax                         ; восстанавливаем адрес значения
+    call print_str                  ; печатаем значение
+    lea eax, [msg_val_close]        ; "'"
+    call print_str
+.no_val:
+    lea eax, [msg_newline]          ; перевод строки
+    call print_str
+
+    ; --- Рекурсивно печатаем детей (c1, c2, c3) с глубиной+1 ---
+    mov edi, [ebp+12]               ; текущая глубина
+    inc edi                         ; глубина приёмышей = текущая + 1
+    push edi                        ; аргумент: глубина
+    push dword [esi+N_C1]           ; аргумент: первый приёмыш
+    call print_ast                  ; рекурсивный вызов
+    add esp, 8                      ; очистка аргументов
     push edi
-    push dword [esi+20]
+    push dword [esi+N_C2]
+    call print_ast
+    add esp, 8
+    push edi
+    push dword [esi+N_C3]
+    call print_ast
+    add esp, 8
+
+    ; --- Печатаем следующий узел списка ---
+    push dword [ebp+12]             ; аргумент: та же глубина
+    push dword [esi+N_NEXT]         ; аргумент: следующий узел
     call print_ast
     add esp, 8
 
 .done:
-    pop edi
+    pop edi                         ; восстанавливаем регистры
     pop esi
     pop ebx
     pop ebp
     ret
 
-main:
-    lea ecx, [esp+4]
-    and esp, -16
-    push dword [ecx-4]
-    push ebp
-    mov ebp, esp
+; ============================================================================
+;  Кодогенератор
+; ============================================================================
+
+; emit_str — записывает строку из eax в файл out_fd
+emit_str:
+    push ebx
+    push ecx
+    push edx
+    mov ecx, eax                    ; ecx = адрес строки
+    xor edx, edx                    
+.len:
+    cmp byte [ecx + edx], 0         ; конец строки?
+    je .len_done
+    inc edx
+    jmp .len
+.len_done:
+    test edx, edx                   ; длина = 0?
+    jz .out                         ; да — ничего не пишем
+    mov ebx, [out_fd]               ; ebx = файловый дескриптор out.asm
+    mov eax, SYS_WRITE              ; syscall write
+    int 0x80                        ; записываем строку в файл
+.out:
+    pop edx
+    pop ecx
+    pop ebx
+    ret
+
+; emit_int — записывает число из eax в файл как десятичную строку
+emit_int:
+    call itoa                       ; превращаем число в строку
+    call emit_str                   ; записываем строку в файл
+    ret
+
+; emit_label — записывает метку "_L<id>:" в файл (для циклов)
+emit_label:
+    push eax                        ; сохраняем id метки
+    lea eax, [s_label]              ; eax = "_L"
+    call emit_str
+    pop eax                         ; восстанавливаем id
+    call emit_int                   ; печатаем id
+    lea eax, [s_colon]              ; eax = ":"
+    call emit_str
+    ret
+
+; emit_jump_target — записывает "<id>\n"
+emit_jump_target:
+    call emit_int                   ; печатаем id метки
+    lea eax, [msg_newline]          ; перевод строки
+    call emit_str
+    ret
+
+; sym_error — печатает ошибку таблицы символов: eax=сообщение, ebx=имя переменной
+sym_error:
+    inc dword [error_count]         ; увеличиваем счётчик ошибок
+    call print_str                  ; печатаем сообщение
+    mov eax, ebx                    ; eax = имя переменной
+    call print_str                  ; печатаем имя
+    lea eax, [msg_newline]
+    call print_str
+    ret
+
+; sym_lookup — ищет имя (eax) в таблице символов, возвращает индекс или -1
+sym_lookup:
     push ebx
     push esi
     push edi
-    
-    ; Чтение файла
-    push mode
-    push filename
-    call fopen
-    add esp, 8
-    test eax, eax
-    jz .file_err
-    mov ebx, eax
-    
-    push ebx
-    push dword 8192
-    push dword 1
-    push file_buffer
-    call fread
-    add esp, 16
-    mov [bytes_read], eax
-    
-    push ebx
-    call fclose
-    add esp, 4
-    
-    push dword 0
-    push file_buffer
-    push fmt_file
-    call printf
-    add esp, 12
-    
-    ; Инициализация парсера
-    mov dword [parse_pos], file_buffer
-    mov dword [node_count], 0
-    call next_token
-    
-    ; Парсинг
-    call parse_program
-    mov [root_ast], eax
-    
-    ; Печать AST
-    push fmt_ast
-    call printf
-    add esp, 4
-    
-    push dword 0
-    push dword [root_ast]
-    call print_ast
-    add esp, 8
-    
-    push dword 0
-    call exit
+    mov edi, eax                    ; edi = искомое имя
+    xor esi, esi                    ; esi = индекс (= 0)
+.loop:
+    cmp esi, [sym_count]            ; дошли до конца таблицы?
+    jae .not_found                  ; да — не найдено
+    mov eax, edi                    ; eax = искомое имя
+    mov ebx, [sym_table + esi*4]    ; ebx = имя из таблицы по индексу
+    call _strcmp                    ; сравниваем
+    test eax, eax                   ; равны?
+    jz .found                       ; да — нашли
+    inc esi                         ; нет — проверяем следующий
+    jmp .loop
+.found:
+    mov eax, esi                    ; возвращаем индекс
+    jmp .out
+.not_found:
+    mov eax, -1                     ; не нашли
+.out:
+    pop edi
+    pop esi
+    pop ebx
+    ret
 
-.file_err:
-    push fmt_error
-    call printf
-    add esp, 4
-    push dword 1
-    call exit
+; sym_add — добавляет имя (eax) в таблицу символов. Возвращает 0 (ок) или 1 (ошибка)
+sym_add:
+    push ebx
+    mov ebx, eax                    ; ebx = имя для добавления
+    call sym_lookup                 ; ищем его в таблице
+    test eax, eax                   ; нашли? 
+    jns .dup                        ; да — ошибка "уже объявлена"
+    mov eax, [sym_count]            ; eax = текущее количество переменных
+    cmp eax, SYM_MAX                ; достигли лимита (64)?
+    jae .full                       ; это уже беспредел так много ошибаться
+    mov [sym_table + eax*4], ebx    ; записываем имя в таблицу
+    inc dword [sym_count]           ; увеличиваем счётчик
+    xor eax, eax                    ; ловим кайф
+    jmp .out
+.dup:
+    lea eax, [msg_err_redecl]       
+    call sym_error
+    mov eax, 1                      
+    jmp .out
+.full:
+    lea eax, [msg_err_symfull]    
+    call sym_error
+    mov eax, 1
+.out:
+    pop ebx
+    ret
+
+; compile —создание файла и основа
+compile:
+    push ebx
+    push ecx
+    push edx
+
+    ; --- Открываем (создаём) файл out.asm ---
+    mov eax, SYS_OPEN               
+    mov ebx, outname                ; имя файла "out.asm"
+    mov ecx, 0x241                  ; флаги: O_WRONLY | O_CREAT | O_TRUNC
+    mov edx, 0x1A4                  ; права доступа 0644 (rw-r--r--)
+    int 0x80
+    test eax, eax                   ; ошибка открытия?
+    js .open_err                    ; да — обработка ошибки
+    mov [out_fd], eax               ; сохраняем дескриптор файла
+
+    ; --- Пишем заголовок  ---
+    lea eax, [rt_head]
+    call emit_str
+
+    ; --- Генерируем код для всех statement'ов программы ---
+    mov eax, [root_ast]             ; eax = корневой узел Program
+    mov eax, [eax + N_C1]           ; eax = первый statement
+    call gen_list                   ; генерируем код для списка
+
+    
+    lea eax, [rt_tail]
+    call emit_str
+
+    ; --- Пишем объявления переменных в .bss ---
+    xor ecx, ecx                    ; ecx = индекс переменной (= 0)
+.vars:
+    cmp ecx, [sym_count]            ; дошли до конца таблицы?
+    jae .vars_done                  ; да — выходим
+    lea eax, [s_var_pre]            ; eax = "v_"
+    call emit_str
+    mov eax, [sym_table + ecx*4]    ; eax = имя переменной
+    call emit_str
+    lea eax, [s_resd]               ; eax = " resd 1\n"
+    call emit_str
+    inc ecx                         ; следующая переменная
+    jmp .vars
+.vars_done:
+
+    ; --- Закрываем файл ---
+    mov eax, SYS_CLOSE
+    mov ebx, [out_fd]
+    int 0x80
+    jmp .out
+
+.open_err:
+    inc dword [error_count]
+    lea eax, [msg_err_outopen]
+    call print_str
+.out:
+    pop edx
+    pop ecx
+    pop ebx
+    ret
+
+; gen_list — генерирует код для списка statement'ов 
+
+gen_list:
+    push esi
+    mov esi, eax                    ; esi = текущий узел
+.loop:
+    test esi, esi                   ; узел = 0? 
+    jz .out                         ; да — выходим
+    mov eax, esi                    ; eax = текущий узел
+    call gen_stmt                   ; генерируем код для него
+    mov esi, [esi + N_NEXT]         ; переходим к следующему узлу
+    jmp .loop
+.out:
+    pop esi
+    ret
+
+; gen_stmt — генерирует код для одного statement'а по его типу
+
+gen_stmt:
+    push ebx
+    push esi
+    push edi
+    test eax, eax                   ; узел = 0?
+    jz .out                         ; да — выходим
+    mov esi, eax                    ; esi = узел
+    mov eax, [esi + N_TYPE]         ; eax = тип узла
+    cmp eax, NODE_VAR_DEC
+    je .vardec                      ; объявление переменной
+    cmp eax, NODE_ASSIGN
+    je .assign                      ; присваивание
+    cmp eax, NODE_PRINT
+    je .print                       ; вывод
+    cmp eax, NODE_IF
+    je .if                          ; условие
+    cmp eax, NODE_BLOCK
+    je .block                       ; блок
+    cmp eax, NODE_WHILE
+    je .while                       ; цикл while
+    jmp .out                        ; неизвестный тип — выходим
+
+.vardec:
+    mov eax, [esi + N_C1]           ; eax = узел выражения
+    call gen_expr                   ; генерируем код выражения
+    mov eax, [esi + N_VAL]          ; eax = имя переменной
+    call sym_add                    ; добавляем в таблицу символов
+    jmp .store                      ; переходим к сохранению
+
+.assign:
+    mov eax, [esi + N_C1]           ; eax = узел выражения
+    call gen_expr                   ; генерируем код выражения
+    mov eax, [esi + N_VAL]          ; eax = имя переменной
+    call sym_lookup                 ; ищем в таблице
+    test eax, eax                   ; нашли? 
+    jns .store                      ; да — сохраняем
+    mov ebx, [esi + N_VAL]          ; нет — ошибка
+    lea eax, [msg_err_undecl]       
+    call sym_error
+    jmp .out
+
+.store:
+    lea eax, [s_store_pre]          ; eax = "    mov [v_"
+    call emit_str
+    mov eax, [esi + N_VAL]          ; eax = имя переменной
+    call emit_str                   ; печатаем имя
+    lea eax, [s_store_post]         ; eax = "], eax\n"
+    call emit_str
+    jmp .out
+
+.print:
+    mov eax, [esi + N_C1]           ; eax = узел выражения
+    call gen_expr            
+    lea eax, [s_print_call]         ; eax = "    call _print_int\n"
+    call emit_str
+    jmp .out
+
+.block:
+    mov eax, [esi + N_C1]           ; eax = первый statement блока
+    call gen_list                  
+    jmp .out
+
+; while (cond) body:
+;   _L<edi>:      ; начало цикла
+;       <cond>    ; eax = условие
+;       test eax,eax / jz _L<edi+1>   ; 0 → выйти из цикла
+;       <body>
+;       jmp _L<edi>                   ; назад, проверять условие снова
+;   _L<edi+1>:    ; конец цикла
+.while:
+    mov edi, [label_count]          ; edi = метка начала, edi+1 = метка конца
+    add dword [label_count], 2      ; резервируем две метки
+    mov eax, edi
+    call emit_label                 
+    mov eax, [esi + N_C1]           ; eax = условие
+    call gen_expr                   ; код условия 
+    lea eax, [s_test_jz]            
+    call emit_str
+    lea eax, [edi + 1]
+    call emit_jump_target           ; "<конец>\n"
+    mov eax, [esi + N_C2]           ; eax = тело цикла
+    call gen_stmt                   ; код тела
+    lea eax, [s_jmp]                
+    call emit_str
+    mov eax, edi
+    call emit_jump_target           ; "<начало>\n" — возврат к проверке условия
+    lea eax, [edi + 1]
+    call emit_label                 ; "_L<конец>:"
+    jmp .out
+
+.if:
+    mov edi, [label_count]          ; edi = номер метки для else
+    add dword [label_count], 2      ; резервируем две метки: else и конец
+    mov eax, [esi + N_C1]           ; eax = узел условия
+    call gen_expr                   
+    lea eax, [s_test_jz]            
+    call emit_str
+    mov eax, edi                    ; eax = номер метки else
+    call emit_jump_target           ; печатаем номер
+    mov eax, [esi + N_C2]           ; eax = следующий блок
+    call gen_stmt                   ; генерируем код для следующего
+    cmp dword [esi + N_C3], 0       ; есть else-блок? 
+    je .noelse                      ; нет — переходим к метке конца
+    lea eax, [s_jmp]                
+    call emit_str
+    lea eax, [edi + 1]              ; eax = номер метки конца 
+    call emit_jump_target           
+    mov eax, edi                    
+    call emit_label                 
+    mov eax, [esi + N_C3]           ; eax = else-блок
+    call gen_stmt                   ; генерируем код else-ветки
+    lea eax, [edi + 1]              ; eax = номер метки конца
+    call emit_label                 
+    jmp .out
+.noelse:
+    mov eax, edi                    ; eax = номер метки конца
+    call emit_label                 
+.out:
+    pop edi
+    pop esi
+    pop ebx
+    ret
+
+; gen_expr — генерирует код для выражения 
+
+gen_expr:
+    push ebx
+    push esi
+    test eax, eax                   ; узел = 0?
+    jz .out                         ; да — выходим
+    mov esi, eax                    ; esi = узел
+    mov eax, [esi + N_TYPE]         ; eax = тип узла
+    cmp eax, NODE_NUM
+    je .num                         
+    cmp eax, NODE_IDENT
+    je .ident                      
+    cmp eax, NODE_UNARY
+    je .unary                       
+    cmp eax, NODE_BINOP
+    je .binop                     
+    jmp .out                        ; неизвестный тип
+
+.num:
+    lea eax, [s_mov_eax]            
+    call emit_str
+    mov eax, [esi + N_VAL]          ; eax = строка с числом 
+    call emit_str                   
+    lea eax, [msg_newline]          ; перевод строки
+    call emit_str
+    jmp .out
+
+.ident:
+    mov eax, [esi + N_VAL]          ; eax = имя переменной
+    call sym_lookup                 ; ищем в таблице символов
+    test eax, eax                   ; нашли?
+    jns .ident_ok                   ; да — генерируем загрузку
+    mov ebx, [esi + N_VAL]          ; нет — ошибка
+    lea eax, [msg_err_undecl]
+    call sym_error
+    jmp .out
+.ident_ok:
+    lea eax, [s_load_pre]          
+    call emit_str
+    mov eax, [esi + N_VAL]          ; eax = имя переменной
+    call emit_str                   ; печатаем имя
+    lea eax, [s_load_post]         
+    call emit_str
+    jmp .out
+
+.unary:
+    mov eax, [esi + N_C1]          
+    call gen_expr                   ; генерируем код операнда
+    lea eax, [s_neg]                
+    call emit_str                   ; меняем знак
+    jmp .out
+
+.binop:
+    mov eax, [esi + N_C1]          
+    call gen_expr                   ; генерируем код левого
+    lea eax, [s_push_eax]          
+    call emit_str                   ; сохраняем левый в стек
+    mov eax, [esi + N_C2]           
+    call gen_expr                   ; генерируем код правого
+    lea eax, [s_binop_prep]         
+    call emit_str                   ; ecx = правый, eax = левый
+    mov ebx, [esi + N_VAL]          ; ebx = строка оператора 
+    movzx eax, byte [ebx]           ; eax = первый символ оператора
+    movzx ecx, byte [ebx + 1]       ; ecx = второй символ
+    cmp al, '+'
+    je .o_add                       ; "+"
+    cmp al, '-'
+    je .o_sub                       ; "-"
+    cmp al, '*'
+    je .o_mul                       ; "*"
+    cmp al, '/'
+    je .o_div                       ; "/"
+    cmp al, '='
+    je .o_eq                        ; "==" 
+    cmp al, '!'
+    je .o_ne                        ; "!="
+    cmp al, '<'
+    je .o_lt                        ; "<" или "<="
+    cmp al, '>'
+    je .o_gt                        ; ">" или ">="
+    jmp .out                       
+
+.o_add:
+    lea eax, [s_add]               
+    jmp .emit_op
+.o_sub:
+    lea eax, [s_sub]                
+    jmp .emit_op
+.o_mul:
+    lea eax, [s_mul]               
+    jmp .emit_op
+.o_div:
+    lea eax, [s_div]                
+    jmp .emit_op
+.o_eq:
+    lea eax, [s_eq]                 
+    jmp .emit_op
+.o_ne:
+    lea eax, [s_ne]                 
+    jmp .emit_op
+.o_lt:
+    lea eax, [s_lt]                 
+    cmp cl, '='                     ; второй символ = '='? (тогда это "<=")
+    jne .emit_op                    ; нет — это просто "<"
+    lea eax, [s_le]                 ; да — это "<="
+    jmp .emit_op
+.o_gt:
+    lea eax, [s_gt]                 
+    cmp cl, '='                     ; второй символ = '='? (тогда это ">=")
+    jne .emit_op                    ; нет — это просто ">"
+    lea eax, [s_ge]                 ; да — это ">="
+.emit_op:
+    call emit_str                   
+.out:
+    pop esi
+    pop ebx
+    ret
